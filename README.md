@@ -41,7 +41,9 @@ jobs:
 Inputs: `release_version` (required, must equal the version in `moon.mod`),
 `module_dir` (default `.`), `dry_run` (default `false`; runs everything up to
 and including `moon publish --dry-run`), `test_command` (default
-`moon test --enable-coverage --frozen`). The job runs in the caller's
+`moon test --enable-coverage --frozen`), `prepare_command` (default empty: no
+step; run after checkout and before the build, for example to stamp build
+information into the sources that are published). The job runs in the caller's
 `mooncakes` environment and reads the organisation secret `LUNA_MOONCAKE`.
 
 Callers pin `@v1`, a moving tag that follows the latest compatible version

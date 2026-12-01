@@ -36,6 +36,11 @@ on:
         required: false
         type: string
         default: "moon test --enable-coverage --frozen"
+      prepare_command:
+        description: "Command run in module_dir after checkout and before the build, for example a script that stamps build information into the sources. Empty: no step."
+        required: false
+        type: string
+        default: ""
     secrets:
       LUNA_MOONCAKE:
         required: true
@@ -76,6 +81,12 @@ jobs:
           echo "workflow input version: $RELEASE_VERSION"
           test -n "$pkg_version"
           test "$pkg_version" = "$RELEASE_VERSION"
+
+      - name: prepare
+        if: ${{ inputs.prepare_command != '' }}
+        env:
+          PREPARE_COMMAND: ${{ inputs.prepare_command }}
+        run: eval "$PREPARE_COMMAND"
 
       - name: update registry
         run: moon update
