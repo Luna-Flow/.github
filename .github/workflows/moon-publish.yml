@@ -1,0 +1,113 @@
+name: moon-publish
+
+# Reusable workflow that publishes one MoonBit module to mooncakes.
+# Callers pin it by the moving major tag:
+#
+#   jobs:
+#     publish:
+#       uses: Luna-Flow/.github/.github/workflows/moon-publish.yml@v1
+#       with:
+#         release_version: ${{ inputs.release_version }}
+#         dry_run: ${{ inputs.dry_run }}
+#       secrets: inherit
+#
+# The job runs in the caller repository's `mooncakes` environment and reads
+# the `LUNA_MOONCAKE` credential (an organisation secret).
+
+on:
+  workflow_call:
+    inputs:
+      release_version:
+        description: "Version to publish. Must exactly match the version in moon.mod."
+        required: true
+        type: string
+      module_dir:
+        description: "Directory that holds moon.mod, relative to the repository root."
+        required: false
+        type: string
+        default: "."
+      dry_run:
+        description: "Stop after `moon publish --dry-run`; publish nothing."
+        required: false
+        type: boolean
+        default: false
+      test_command:
+        description: "Command that runs the tests, in module_dir."
+        required: false
+        type: string
+        default: "moon test --enable-coverage --frozen"
+    secrets:
+      LUNA_MOONCAKE:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: publish
+    runs-on: ubuntu-latest
+    environment: mooncakes
+    defaults:
+      run:
+        working-directory: ${{ inputs.module_dir }}
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+
+      - name: install moonbit
+        working-directory: .
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: version
+        run: |
+          moon version --all
+          moonrun --version
+
+      - name: verify release version
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          test -f moon.mod
+          pkg_version="$(sed -n 's/^version = "\(.*\)"$/\1/p' moon.mod)"
+          echo "moon.mod version: $pkg_version"
+          echo "workflow input version: $RELEASE_VERSION"
+          test -n "$pkg_version"
+          test "$pkg_version" = "$RELEASE_VERSION"
+
+      - name: update registry
+        run: moon update
+
+      - name: build
+        run: moon build --target all
+
+      - name: check
+        run: moon check --target all --frozen
+
+      - name: test
+        env:
+          TEST_COMMAND: ${{ inputs.test_command }}
+        run: eval "$TEST_COMMAND"
+
+      - name: publish
+        env:
+          SECRET: ${{ secrets.LUNA_MOONCAKE }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          test -n "$SECRET"
+          mkdir -p "$HOME/.moon"
+          trap 'rm -f "$HOME/.moon/credentials.json"' EXIT
+          printf '%s' "$SECRET" > "$HOME/.moon/credentials.json"
+          # No `--frozen` here. `moon publish` checks the packaged zip again
+          # after extracting it into an empty directory; with `--frozen` that
+          # check cannot install the dependencies there and the publish fails
+          # (moon 0.1.20261126). The build, check and test steps above keep
+          # `--frozen`; the dry run validates against the registry first.
+          moon publish --dry-run
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "dry run: stopping before moon publish"
+            exit 0
+          fi
+          moon publish
